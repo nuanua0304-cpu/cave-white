@@ -1,0 +1,1250 @@
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Teams = game:GetService("Teams")
+local Lighting = game:GetService("Lighting")
+
+local GuiParent = nil
+pcall(function()
+    if gethui then GuiParent = gethui() end
+end)
+if not GuiParent then
+    GuiParent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local old = GuiParent:FindFirstChild("CXH_Mobile_ClickGUI")
+if old then old:Destroy() end
+
+local HubGui = Instance.new("ScreenGui")
+HubGui.Name = "CXH_Mobile_ClickGUI"
+HubGui.ResetOnSpawn = false
+HubGui.IgnoreGuiInset = true
+HubGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+HubGui.Parent = GuiParent
+
+local EspFolder = Instance.new("Folder")
+EspFolder.Name = "VisualCache"
+EspFolder.Parent = HubGui
+
+local State = {
+    uiVisible = true,
+    rainbow = Color3.fromHSV(0, 0.85, 1),
+    ragebot = false,
+    rageRange = 2000,
+    rageAutoFire = true,
+    rageWallCheck = true,
+    rageTarget = "Head",
+    rageBps = 12,
+    lastShot = 0,
+    noRecoil = false,
+    rapidFire = false,
+    rapidSpeed = 5,
+    infDamage = false,
+    infAmmo = false,
+    infHealth = false,
+    hitbox = false,
+    hitboxSize = 10,
+    speed = false,
+    walkSpeed = 36,
+    fly = false,
+    flySpeed = 50,
+    spinbot = false,
+    spinSpeed = 30,
+    spinAngle = 0,
+    airControl = false,
+    airDuration = 3,
+    isAirHanging = false,
+    airStartTime = 0,
+    isJumpHolding = false,
+    noclip = false,
+    crawl = false,
+    noShadows = true,
+    esp = false,
+    fov = false,
+    targetFov = 90,
+    rainbowGun = true,
+    antiArrest = false
+}
+
+local Theme = {
+    PanelBg = Color3.fromRGB(16, 17, 22),
+    HeaderBg = Color3.fromRGB(12, 13, 17),
+    SubBg = Color3.fromRGB(22, 24, 31),
+    TextMain = Color3.fromRGB(245, 247, 252),
+    TextDim = Color3.fromRGB(180, 185, 200),
+    TextActive = Color3.fromRGB(12, 14, 18),
+    Stroke = Color3.fromRGB(45, 48, 60),
+    ToggleOff = Color3.fromRGB(48, 52, 66)
+}
+
+local RainbowObjs = { Bg = {}, Text = {}, Stroke = {}, Scroll = {} }
+local espObjects = {}
+local cachedHealPads = {}
+local healPadConn = nil
+
+local origGlobalShadows = Lighting.GlobalShadows
+local origShadowSoftness = Lighting.ShadowSoftness
+local origCastShadow = setmetatable({}, {__mode = "k"})
+local shadowConn = nil
+
+local function setPartShadow(part, disable)
+    if not part:IsA("BasePart") then return end
+    if disable then
+        if origCastShadow[part] == nil then
+            origCastShadow[part] = part.CastShadow
+        end
+        part.CastShadow = false
+    elseif origCastShadow[part] ~= nil then
+        part.CastShadow = origCastShadow[part]
+    end
+end
+
+local function applyNoShadows(enabled)
+    State.noShadows = enabled
+    pcall(function()
+        if enabled then
+            Lighting.GlobalShadows = false
+            Lighting.ShadowSoftness = 0
+        else
+            Lighting.GlobalShadows = origGlobalShadows
+            Lighting.ShadowSoftness = origShadowSoftness
+        end
+    end)
+
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            setPartShadow(obj, enabled)
+        end
+    end
+
+    if enabled then
+        if not shadowConn then
+            shadowConn = workspace.DescendantAdded:Connect(function(obj)
+                if State.noShadows and obj:IsA("BasePart") then
+                    setPartShadow(obj, true)
+                end
+            end)
+        end
+    elseif shadowConn then
+        shadowConn:Disconnect()
+        shadowConn = nil
+    end
+end
+
+task.spawn(function()
+    applyNoShadows(true)
+end)
+
+local TogglePill = Instance.new("TextButton")
+TogglePill.Name = "LeftCenterToggleBtn"
+TogglePill.Size = UDim2.new(0, 48, 0, 48)
+TogglePill.Position = UDim2.new(0, 14, 0.5, -24)
+TogglePill.BackgroundColor3 = Theme.PanelBg
+TogglePill.BackgroundTransparency = 0.1
+TogglePill.Text = "CXH"
+TogglePill.TextColor3 = State.rainbow
+TogglePill.Font = Enum.Font.GothamBlack
+TogglePill.TextSize = 13
+TogglePill.AutoButtonColor = false
+TogglePill.ZIndex = 20
+TogglePill.Parent = HubGui
+
+Instance.new("UICorner", TogglePill).CornerRadius = UDim.new(1, 0)
+local pillS = Instance.new("UIStroke", TogglePill)
+pillS.Color = State.rainbow
+pillS.Thickness = 2
+
+RainbowObjs.Text[TogglePill] = true
+RainbowObjs.Stroke[pillS] = true
+
+do
+    local dragging, dragStart, startPos, dragInput
+    TogglePill.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = TogglePill.Position
+            dragInput = input
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input == dragInput then
+            local delta = input.Position - dragStart
+            TogglePill.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+end
+
+local HudContainer = Instance.new("Frame")
+HudContainer.Name = "CXH_HUD_ArrayList"
+HudContainer.Size = UDim2.new(0, 220, 1, -24)
+HudContainer.Position = UDim2.new(1, -234, 0, 12)
+HudContainer.BackgroundTransparency = 1
+HudContainer.ZIndex = 10
+HudContainer.Parent = HubGui
+
+local HudLayout = Instance.new("UIListLayout", HudContainer)
+HudLayout.FillDirection = Enum.FillDirection.Vertical
+HudLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+HudLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+HudLayout.Padding = UDim.new(0, 2)
+HudLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local Watermark = Instance.new("TextLabel", HudContainer)
+Watermark.Size = UDim2.new(1, 0, 0, 26)
+Watermark.BackgroundTransparency = 1
+Watermark.Text = "CXH HUB"
+Watermark.TextColor3 = State.rainbow
+Watermark.TextStrokeTransparency = 0.25
+Watermark.TextStrokeColor3 = Color3.new(0, 0, 0)
+Watermark.Font = Enum.Font.GothamBlack
+Watermark.TextSize = 20
+Watermark.TextXAlignment = Enum.TextXAlignment.Right
+Watermark.LayoutOrder = -10000
+RainbowObjs.Text[Watermark] = true
+
+local activeHudItems = {}
+local function SetArrayListItem(modName, isEnabled)
+    if isEnabled then
+        if not activeHudItems[modName] then
+            local lbl = Instance.new("TextLabel", HudContainer)
+            lbl.Size = UDim2.new(1, 0, 0, 18)
+            lbl.BackgroundTransparency = 1
+            lbl.Text = modName
+            lbl.TextColor3 = State.rainbow
+            lbl.TextStrokeTransparency = 0.3
+            lbl.TextStrokeColor3 = Color3.new(0, 0, 0)
+            lbl.Font = Enum.Font.GothamBold
+            lbl.TextSize = 14
+            lbl.TextXAlignment = Enum.TextXAlignment.Right
+            lbl.LayoutOrder = -#modName
+            RainbowObjs.Text[lbl] = true
+            activeHudItems[modName] = lbl
+        end
+    else
+        local ex = activeHudItems[modName]
+        if ex then
+            RainbowObjs.Text[ex] = nil
+            ex:Destroy()
+            activeHudItems[modName] = nil
+        end
+    end
+end
+
+local NotifyPill = Instance.new("Frame", HubGui)
+NotifyPill.Size = UDim2.new(0, 230, 0, 36)
+NotifyPill.Position = UDim2.new(1, -250, 1, -95)
+NotifyPill.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+NotifyPill.BackgroundTransparency = 0.25
+NotifyPill.ClipsDescendants = true
+NotifyPill.Visible = false
+NotifyPill.ZIndex = 20
+Instance.new("UICorner", NotifyPill).CornerRadius = UDim.new(1, 0)
+
+local NotifyFill = Instance.new("Frame", NotifyPill)
+NotifyFill.Size = UDim2.new(0.42, 0, 1, 0)
+NotifyFill.BackgroundColor3 = State.rainbow
+NotifyFill.BackgroundTransparency = 0.1
+NotifyFill.BorderSizePixel = 0
+NotifyFill.ZIndex = 21
+Instance.new("UICorner", NotifyFill).CornerRadius = UDim.new(1, 0)
+
+local NotifyText = Instance.new("TextLabel", NotifyPill)
+NotifyText.Size = UDim2.new(1, 0, 1, 0)
+NotifyText.BackgroundTransparency = 1
+NotifyText.Text = "공중제어 활성화됨"
+NotifyText.TextColor3 = Color3.new(1, 1, 1)
+NotifyText.TextStrokeTransparency = 0.55
+NotifyText.Font = Enum.Font.GothamMedium
+NotifyText.TextSize = 14
+NotifyText.ZIndex = 22
+
+local notifyHideTask = nil
+local function ShowAirControlNotify(text, fillRatio, autoHideDelay)
+    if notifyHideTask then pcall(task.cancel, notifyHideTask) notifyHideTask = nil end
+    NotifyText.Text = text
+    NotifyFill.Size = UDim2.new(math.clamp(fillRatio, 0, 1), 0, 1, 0)
+    NotifyPill.Visible = true
+    if autoHideDelay then
+        notifyHideTask = task.delay(autoHideDelay, function()
+            if NotifyPill and NotifyPill.Parent and not State.isAirHanging then
+                NotifyPill.Visible = false
+            end
+        end)
+    end
+end
+
+local Backdrop = Instance.new("Frame", HubGui)
+Backdrop.Size = UDim2.new(1, 0, 1, 0)
+Backdrop.BackgroundColor3 = Color3.fromRGB(5, 6, 10)
+Backdrop.BackgroundTransparency = 0.45
+Backdrop.BorderSizePixel = 0
+Backdrop.Visible = true
+Backdrop.ZIndex = 2
+
+local PanelScroller = Instance.new("ScrollingFrame", Backdrop)
+PanelScroller.Size = UDim2.new(1, 0, 1, 0)
+PanelScroller.BackgroundTransparency = 1
+PanelScroller.BorderSizePixel = 0
+PanelScroller.ScrollBarThickness = 4
+PanelScroller.ScrollBarImageColor3 = State.rainbow
+PanelScroller.ScrollingDirection = Enum.ScrollingDirection.X
+PanelScroller.CanvasSize = UDim2.new(0, 860, 0, 0)
+RainbowObjs.Scroll[PanelScroller] = true
+
+local PanelLayout = Instance.new("UIListLayout", PanelScroller)
+PanelLayout.FillDirection = Enum.FillDirection.Horizontal
+PanelLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+PanelLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+PanelLayout.Padding = UDim.new(0, 12)
+PanelLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local ScrollerPadding = Instance.new("UIPadding", PanelScroller)
+ScrollerPadding.PaddingLeft = UDim.new(0, 74)
+ScrollerPadding.PaddingRight = UDim.new(0, 20)
+ScrollerPadding.PaddingTop = UDim.new(0, 32)
+
+TogglePill.Activated:Connect(function()
+    State.uiVisible = not State.uiVisible
+    Backdrop.Visible = State.uiVisible
+end)
+
+local panelCount = 0
+local function CreateCategoryPanel(titleText)
+    panelCount += 1
+
+    local Panel = Instance.new("Frame", PanelScroller)
+    Panel.Name = titleText .. "_Panel"
+    Panel.Size = UDim2.new(0, 178, 0, 44)
+    Panel.BackgroundColor3 = Theme.PanelBg
+    Panel.BackgroundTransparency = 0.08
+    Panel.BorderSizePixel = 0
+    Panel.ClipsDescendants = true
+    Panel.LayoutOrder = panelCount
+
+    Instance.new("UICorner", Panel).CornerRadius = UDim.new(0, 12)
+    local pStroke = Instance.new("UIStroke", Panel)
+    pStroke.Color = Theme.Stroke
+    pStroke.Thickness = 1.2
+
+    local Header = Instance.new("Frame", Panel)
+    Header.Size = UDim2.new(1, 0, 0, 38)
+    Header.BackgroundColor3 = Theme.HeaderBg
+    Header.BackgroundTransparency = 0.2
+    Header.BorderSizePixel = 0
+
+    local HeaderTitle = Instance.new("TextLabel", Header)
+    HeaderTitle.Size = UDim2.new(1, 0, 1, 0)
+    HeaderTitle.BackgroundTransparency = 1
+    HeaderTitle.Text = titleText
+    HeaderTitle.TextColor3 = State.rainbow
+    HeaderTitle.Font = Enum.Font.GothamBold
+    HeaderTitle.TextSize = 15
+    RainbowObjs.Text[HeaderTitle] = true
+
+    local HeaderLine = Instance.new("Frame", Header)
+    HeaderLine.Size = UDim2.new(1, 0, 0, 1)
+    HeaderLine.Position = UDim2.new(0, 0, 1, -1)
+    HeaderLine.BackgroundColor3 = Theme.Stroke
+    HeaderLine.BorderSizePixel = 0
+
+    local ModuleList = Instance.new("Frame", Panel)
+    ModuleList.Size = UDim2.new(1, 0, 1, -38)
+    ModuleList.Position = UDim2.new(0, 0, 0, 38)
+    ModuleList.BackgroundTransparency = 1
+
+    local ListLayout = Instance.new("UIListLayout", ModuleList)
+    ListLayout.FillDirection = Enum.FillDirection.Vertical
+    ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+    ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        Panel.Size = UDim2.new(0, 178, 0, ListLayout.AbsoluteContentSize.Y + 44)
+    end)
+
+    local modOrder = 0
+    local PanelAPI = {}
+
+    function PanelAPI:AddModule(modName, defaultState, callback)
+        modOrder += 1
+        local state = defaultState or false
+        local expanded = false
+        local subHeight = 12
+
+        local Wrapper = Instance.new("Frame", ModuleList)
+        Wrapper.Size = UDim2.new(1, 0, 0, 34)
+        Wrapper.BackgroundTransparency = 1
+        Wrapper.LayoutOrder = modOrder
+
+        local ModBtn = Instance.new("TextButton", Wrapper)
+        ModBtn.Size = UDim2.new(1, 0, 0, 34)
+        ModBtn.BackgroundColor3 = state and State.rainbow or Theme.PanelBg
+        ModBtn.BackgroundTransparency = state and 0 or 1
+        ModBtn.BorderSizePixel = 0
+        ModBtn.AutoButtonColor = false
+        ModBtn.Text = ""
+
+        RainbowObjs.Bg[ModBtn] = state
+        if state then SetArrayListItem(modName, true) end
+
+        local ModLabel = Instance.new("TextLabel", ModBtn)
+        ModLabel.Size = UDim2.new(1, -28, 1, 0)
+        ModLabel.Position = UDim2.new(0, 14, 0, 0)
+        ModLabel.BackgroundTransparency = 1
+        ModLabel.Text = modName
+        ModLabel.TextColor3 = state and Theme.TextActive or Theme.TextMain
+        ModLabel.Font = state and Enum.Font.GothamBold or Enum.Font.GothamMedium
+        ModLabel.TextSize = 13
+
+        local ExpandBtn = Instance.new("TextButton", ModBtn)
+        ExpandBtn.Size = UDim2.new(0, 32, 1, 0)
+        ExpandBtn.Position = UDim2.new(1, -32, 0, 0)
+        ExpandBtn.BackgroundTransparency = 1
+        ExpandBtn.Text = "v"
+        ExpandBtn.TextColor3 = state and Theme.TextActive or Theme.TextDim
+        ExpandBtn.Font = Enum.Font.GothamBold
+        ExpandBtn.TextSize = 13
+        ExpandBtn.Visible = false
+
+        local SubContainer = Instance.new("Frame", Wrapper)
+        SubContainer.Size = UDim2.new(1, 0, 0, 0)
+        SubContainer.Position = UDim2.new(0, 0, 0, 34)
+        SubContainer.BackgroundColor3 = Theme.SubBg
+        SubContainer.BorderSizePixel = 0
+        SubContainer.Visible = false
+
+        local SubLayout = Instance.new("UIListLayout", SubContainer)
+        SubLayout.FillDirection = Enum.FillDirection.Vertical
+        SubLayout.Padding = UDim.new(0, 4)
+
+        local SubPad = Instance.new("UIPadding", SubContainer)
+        SubPad.PaddingTop = UDim.new(0, 6)
+        SubPad.PaddingBottom = UDim.new(0, 6)
+        SubPad.PaddingLeft = UDim.new(0, 10)
+        SubPad.PaddingRight = UDim.new(0, 10)
+
+        local function refreshHeight()
+            if expanded then
+                SubContainer.Size = UDim2.new(1, 0, 0, subHeight)
+                Wrapper.Size = UDim2.new(1, 0, 0, 34 + subHeight)
+            else
+                SubContainer.Size = UDim2.new(1, 0, 0, 0)
+                Wrapper.Size = UDim2.new(1, 0, 0, 34)
+            end
+        end
+
+        ModBtn.Activated:Connect(function()
+            state = not state
+            RainbowObjs.Bg[ModBtn] = state
+            SetArrayListItem(modName, state)
+            if state then ModBtn.BackgroundColor3 = State.rainbow end
+            ModBtn.BackgroundTransparency = state and 0 or 1
+            ModLabel.TextColor3 = state and Theme.TextActive or Theme.TextMain
+            ModLabel.Font = state and Enum.Font.GothamBold or Enum.Font.GothamMedium
+            ExpandBtn.TextColor3 = state and Theme.TextActive or Theme.TextDim
+            if callback then callback(state) end
+        end)
+
+        ExpandBtn.Activated:Connect(function()
+            expanded = not expanded
+            SubContainer.Visible = expanded
+            ExpandBtn.Text = expanded and "^" or "v"
+            refreshHeight()
+        end)
+
+        local SubAPI = {}
+
+        function SubAPI:AddSlider(labelText, minVal, maxVal, defaultVal, suffix, onChange)
+            ExpandBtn.Visible = true
+            subHeight += 38
+            suffix = suffix or ""
+            local currentVal = math.clamp(defaultVal, minVal, maxVal)
+
+            local SliderFrame = Instance.new("Frame", SubContainer)
+            SliderFrame.Size = UDim2.new(1, 0, 0, 34)
+            SliderFrame.BackgroundTransparency = 1
+
+            local NameLbl = Instance.new("TextLabel", SliderFrame)
+            NameLbl.Size = UDim2.new(0.55, 0, 0, 16)
+            NameLbl.BackgroundTransparency = 1
+            NameLbl.Text = labelText
+            NameLbl.TextColor3 = Theme.TextDim
+            NameLbl.Font = Enum.Font.GothamMedium
+            NameLbl.TextSize = 11
+            NameLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+            local ValLbl = Instance.new("TextLabel", SliderFrame)
+            ValLbl.Size = UDim2.new(0.45, 0, 0, 16)
+            ValLbl.Position = UDim2.new(0.55, 0, 0, 0)
+            ValLbl.BackgroundTransparency = 1
+            ValLbl.Text = tostring(currentVal) .. suffix
+            ValLbl.TextColor3 = Theme.TextMain
+            ValLbl.Font = Enum.Font.GothamBold
+            ValLbl.TextSize = 11
+            ValLbl.TextXAlignment = Enum.TextXAlignment.Right
+
+            local TouchZone = Instance.new("TextButton", SliderFrame)
+            TouchZone.Size = UDim2.new(1, 0, 0, 18)
+            TouchZone.Position = UDim2.new(0, 0, 0, 16)
+            TouchZone.BackgroundTransparency = 1
+            TouchZone.Text = ""
+            TouchZone.AutoButtonColor = false
+
+            local Track = Instance.new("Frame", TouchZone)
+            Track.Size = UDim2.new(1, 0, 0, 3)
+            Track.Position = UDim2.new(0, 0, 0.5, -1)
+            Track.BackgroundColor3 = Theme.ToggleOff
+            Track.BorderSizePixel = 0
+            Instance.new("UICorner", Track).CornerRadius = UDim.new(1, 0)
+
+            local ratio = (currentVal - minVal) / (maxVal - minVal)
+            local Fill = Instance.new("Frame", Track)
+            Fill.Size = UDim2.new(ratio, 0, 1, 0)
+            Fill.BackgroundColor3 = State.rainbow
+            Fill.BorderSizePixel = 0
+            RainbowObjs.Bg[Fill] = true
+            Instance.new("UICorner", Fill).CornerRadius = UDim.new(1, 0)
+
+            local Knob = Instance.new("Frame", Track)
+            Knob.Size = UDim2.new(0, 10, 0, 10)
+            Knob.Position = UDim2.new(ratio, -5, 0.5, -5)
+            Knob.BackgroundColor3 = State.rainbow
+            Knob.BorderSizePixel = 0
+            RainbowObjs.Bg[Knob] = true
+            Instance.new("UICorner", Knob).CornerRadius = UDim.new(1, 0)
+
+            local sliding = false
+            local function updateSlide(inputX)
+                local absPos = Track.AbsolutePosition.X
+                local absSize = math.max(Track.AbsoluteSize.X, 1)
+                local pct = math.clamp((inputX - absPos) / absSize, 0, 1)
+                local val = math.floor(minVal + (maxVal - minVal) * pct + 0.5)
+                ValLbl.Text = tostring(val) .. suffix
+                Fill.Size = UDim2.new(pct, 0, 1, 0)
+                Knob.Position = UDim2.new(pct, -5, 0.5, -5)
+                if onChange then onChange(val) end
+            end
+
+            TouchZone.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    sliding = true
+                    updateSlide(input.Position.X)
+                end
+            end)
+            UserInputService.InputChanged:Connect(function(input)
+                if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                    updateSlide(input.Position.X)
+                end
+            end)
+            UserInputService.InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    sliding = false
+                end
+            end)
+        end
+
+        function SubAPI:AddSubToggle(labelText, defaultBool, onToggle)
+            ExpandBtn.Visible = true
+            subHeight += 28
+            local subState = defaultBool or false
+
+            local Row = Instance.new("TextButton", SubContainer)
+            Row.Size = UDim2.new(1, 0, 0, 24)
+            Row.BackgroundTransparency = 1
+            Row.Text = ""
+            Row.AutoButtonColor = false
+
+            local Lbl = Instance.new("TextLabel", Row)
+            Lbl.Size = UDim2.new(1, -36, 1, 0)
+            Lbl.BackgroundTransparency = 1
+            Lbl.Text = labelText
+            Lbl.TextColor3 = Theme.TextDim
+            Lbl.Font = Enum.Font.GothamMedium
+            Lbl.TextSize = 11
+            Lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+            local Pill = Instance.new("Frame", Row)
+            Pill.Size = UDim2.new(0, 28, 0, 14)
+            Pill.Position = UDim2.new(1, -28, 0.5, -7)
+            Pill.BackgroundColor3 = subState and State.rainbow or Theme.ToggleOff
+            Pill.BorderSizePixel = 0
+            RainbowObjs.Bg[Pill] = subState
+            Instance.new("UICorner", Pill).CornerRadius = UDim.new(1, 0)
+
+            local Dot = Instance.new("Frame", Pill)
+            Dot.Size = UDim2.new(0, 10, 0, 10)
+            Dot.Position = subState and UDim2.new(1, -12, 0.5, -5) or UDim2.new(0, 2, 0.5, -5)
+            Dot.BackgroundColor3 = Color3.new(1, 1, 1)
+            Dot.BorderSizePixel = 0
+            Instance.new("UICorner", Dot).CornerRadius = UDim.new(1, 0)
+
+            Row.Activated:Connect(function()
+                subState = not subState
+                RainbowObjs.Bg[Pill] = subState
+                if not subState then Pill.BackgroundColor3 = Theme.ToggleOff end
+                Dot.Position = subState and UDim2.new(1, -12, 0.5, -5) or UDim2.new(0, 2, 0.5, -5)
+                if onToggle then onToggle(subState) end
+            end)
+        end
+
+        return SubAPI
+    end
+
+    function PanelAPI:AddAction(actionName, callback)
+        modOrder += 1
+        local Btn = Instance.new("TextButton", ModuleList)
+        Btn.Size = UDim2.new(1, 0, 0, 34)
+        Btn.BackgroundColor3 = State.rainbow
+        Btn.BackgroundTransparency = 1
+        Btn.BorderSizePixel = 0
+        Btn.AutoButtonColor = false
+        Btn.Text = actionName
+        Btn.TextColor3 = Theme.TextMain
+        Btn.Font = Enum.Font.GothamMedium
+        Btn.TextSize = 13
+        Btn.LayoutOrder = modOrder
+
+        Btn.Activated:Connect(function()
+            Btn.BackgroundColor3 = State.rainbow
+            Btn.BackgroundTransparency = 0
+            Btn.TextColor3 = Theme.TextActive
+            task.delay(0.15, function()
+                if Btn and Btn.Parent then
+                    Btn.BackgroundTransparency = 1
+                    Btn.TextColor3 = Theme.TextMain
+                end
+            end)
+            if callback then callback() end
+        end)
+    end
+
+    return PanelAPI
+end
+
+local recoilKeys = {
+    "recoil", "kick", "shake", "spread", "sway", "bob", "camshake",
+    "bounce", "bloom", "inaccuracy", "deviation", "climb", "v_recoil",
+    "h_recoil", "vertical", "horizontal", "aimpunch", "recovery", "stability"
+}
+local ammoKeys = {"ammo", "max_ammo", "maxammo", "magsize", "clip", "mag", "bullet", "shell", "round", "reserve", "stored", "capacity"}
+local rateKeys = {"firerate", "fire_rate", "cooldown", "delay", "waittime", "wait_time", "reloadtime", "reload_time", "shootdelay", "interval", "cycle"}
+local rpmKeys = {"rpm", "rateoffire", "shotsperminute"}
+local dmgKeys = {"damage", "dmg", "headshot", "limb", "torso", "power", "hitdamage", "basedamage", "body", "leg", "arm"}
+
+local function matchKey(str, list)
+    local low = string.lower(tostring(str))
+    for _, k in ipairs(list) do
+        if string.find(low, k, 1, true) then return true end
+    end
+    return false
+end
+
+local origVals = setmetatable({}, {__mode = "k"})
+local origAttrs = setmetatable({}, {__mode = "k"})
+local origTables = setmetatable({}, {__mode = "k"})
+
+local function patchTable(tbl, seen)
+    if type(tbl) ~= "table" or seen[tbl] then return end
+    seen[tbl] = true
+
+    if not origTables[tbl] then origTables[tbl] = {} end
+    local bak = origTables[tbl]
+
+    for k, v in pairs(tbl) do
+        if type(k) == "string" then
+            if bak[k] == nil and (type(v) == "number" or type(v) == "boolean" or typeof(v) == "Vector2" or typeof(v) == "Vector3" or typeof(v) == "NumberRange") then
+                bak[k] = v
+            end
+            local orig = bak[k]
+
+            if matchKey(k, ammoKeys) and type(v) == "number" then
+                pcall(rawset, tbl, k, State.infAmmo and 999999 or (orig or v))
+            elseif matchKey(k, recoilKeys) then
+                if State.noRecoil then
+                    if type(v) == "number" then pcall(rawset, tbl, k, 0)
+                    elseif typeof(v) == "Vector2" then pcall(rawset, tbl, k, Vector2.zero)
+                    elseif typeof(v) == "Vector3" then pcall(rawset, tbl, k, Vector3.zero)
+                    elseif typeof(v) == "NumberRange" then pcall(rawset, tbl, k, NumberRange.new(0, 0))
+                    end
+                elseif orig ~= nil then
+                    pcall(rawset, tbl, k, orig)
+                end
+            elseif matchKey(k, rateKeys) and type(v) == "number" and type(orig) == "number" then
+                pcall(rawset, tbl, k, State.rapidFire and math.max(orig / State.rapidSpeed, 0.005) or orig)
+            elseif matchKey(k, rpmKeys) and type(v) == "number" and type(orig) == "number" then
+                pcall(rawset, tbl, k, State.rapidFire and (orig * State.rapidSpeed) or orig)
+            elseif (string.lower(k) == "auto" or string.lower(k) == "automatic" or string.lower(k) == "fullauto") and type(v) == "boolean" then
+                pcall(rawset, tbl, k, State.rapidFire and true or (orig ~= nil and orig or v))
+            elseif matchKey(k, dmgKeys) and type(v) == "number" and type(orig) == "number" then
+                pcall(rawset, tbl, k, State.infDamage and 999999 or orig)
+            end
+        elseif type(v) == "table" then
+            patchTable(v, seen)
+        end
+    end
+end
+
+local function patchContainer(rootObj)
+    if not rootObj then return end
+    for _, obj in ipairs(rootObj:GetDescendants()) do
+        if obj:IsA("NumberValue") or obj:IsA("IntValue") then
+            if origVals[obj] == nil then origVals[obj] = obj.Value end
+            local o = origVals[obj]
+            if matchKey(obj.Name, ammoKeys) then obj.Value = State.infAmmo and 999999 or o
+            elseif matchKey(obj.Name, recoilKeys) then obj.Value = State.noRecoil and 0 or o
+            elseif matchKey(obj.Name, rateKeys) then obj.Value = State.rapidFire and math.max(o / State.rapidSpeed, 0.005) or o
+            elseif matchKey(obj.Name, rpmKeys) then obj.Value = State.rapidFire and (o * State.rapidSpeed) or o
+            elseif matchKey(obj.Name, dmgKeys) then obj.Value = State.infDamage and 999999 or o
+            end
+        elseif obj:IsA("ModuleScript") then
+            pcall(function()
+                local t = require(obj)
+                if type(t) == "table" then patchTable(t, {}) end
+            end)
+        end
+
+        local attrs = obj:GetAttributes()
+        if next(attrs) ~= nil then
+            if not origAttrs[obj] then origAttrs[obj] = {} end
+            local ab = origAttrs[obj]
+            for attr, val in pairs(attrs) do
+                if ab[attr] == nil then ab[attr] = val end
+                local o = ab[attr]
+                if type(val) == "number" and type(o) == "number" then
+                    if matchKey(attr, ammoKeys) then obj:SetAttribute(attr, State.infAmmo and 999999 or o)
+                    elseif matchKey(attr, recoilKeys) then obj:SetAttribute(attr, State.noRecoil and 0 or o)
+                    elseif matchKey(attr, rateKeys) then obj:SetAttribute(attr, State.rapidFire and math.max(o / State.rapidSpeed, 0.005) or o)
+                    elseif matchKey(attr, rpmKeys) then obj:SetAttribute(attr, State.rapidFire and (o * State.rapidSpeed) or o)
+                    elseif matchKey(attr, dmgKeys) then obj:SetAttribute(attr, State.infDamage and 999999 or o)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function syncWeapons()
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+
+    if char then
+        for _, v in ipairs(char:GetChildren()) do
+            if v:IsA("Tool") then patchContainer(v) end
+        end
+    end
+    if bp then
+        for _, v in ipairs(bp:GetChildren()) do
+            if v:IsA("Tool") then patchContainer(v) end
+        end
+    end
+    if char then
+        for _, obj in ipairs(char:GetDescendants()) do
+            if obj:IsA("ModuleScript") and (string.find(string.lower(obj.Name), "info") or string.find(string.lower(obj.Name), "ak-12") or string.find(string.lower(obj.Name), "gun")) then
+                pcall(function()
+                    local t = require(obj)
+                    if type(t) == "table" then patchTable(t, {}) end
+                end)
+            end
+        end
+    end
+end
+
+local CWSEngine = { remotes = {} }
+
+function CWSEngine:CacheCWSRemotes()
+    self.remotes = {}
+    local cwsRoot = ReplicatedStorage:FindFirstChild("Assets")
+    cwsRoot = cwsRoot and cwsRoot:FindFirstChild("Misc")
+    cwsRoot = cwsRoot and cwsRoot:FindFirstChild("CWS_Directory")
+
+    if cwsRoot then
+        for _, desc in ipairs(cwsRoot:GetDescendants()) do
+            if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") then
+                self.remotes[desc.Name] = self.remotes[desc.Name] or {}
+                table.insert(self.remotes[desc.Name], desc)
+            end
+        end
+    end
+end
+pcall(function() CWSEngine:CacheCWSRemotes() end)
+
+local function fireNamedRemotes(nameList, ...)
+    local args = {...}
+    for _, rName in ipairs(nameList) do
+        local list = CWSEngine.remotes[rName]
+        if list then
+            for _, rem in ipairs(list) do
+                if rem and rem.Parent then
+                    if rem:IsA("RemoteEvent") then
+                        pcall(function() rem:FireServer(unpack(args)) end)
+                    elseif rem:IsA("RemoteFunction") then
+                        task.spawn(function()
+                            pcall(function() rem:InvokeServer(unpack(args)) end)
+                        end)
+                    end
+                end
+            end
+        end
+    end
+end
+
+function CWSEngine:FindBestTarget()
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+
+    local bestPart = nil
+    local bestDist = State.rageRange
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            local sameTeam = (LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team)
+            if not sameTeam and not plr.Character:FindFirstChildOfClass("ForceField") then
+                local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                local targetPart = plr.Character:FindFirstChild(State.rageTarget)
+                    or plr.Character:FindFirstChild("Head")
+                    or plr.Character:FindFirstChild("HumanoidRootPart")
+
+                if hum and hum.Health > 0 and targetPart then
+                    local dist = (targetPart.Position - root.Position).Magnitude
+                    if dist <= bestDist then
+                        local clear = true
+                        if State.rageWallCheck then
+                            local rp = RaycastParams.new()
+                            rp.FilterType = Enum.RaycastFilterType.Blacklist
+                            rp.FilterDescendantsInstances = {char, plr.Character}
+                            local origin = root.Position + Vector3.new(0, 1.5, 0)
+                            if workspace:Raycast(origin, targetPart.Position - origin, rp) then
+                                clear = false
+                            end
+                        end
+                        if clear then
+                            bestDist = dist
+                            bestPart = targetPart
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return bestPart
+end
+
+function CWSEngine:FireAt(targetPart)
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not root or not tool then return end
+
+    local interval = 1 / math.max(State.rageBps, 1)
+    if State.rapidFire then
+        interval = math.max(interval / State.rapidSpeed, 0.02)
+    end
+    if tick() - State.lastShot < interval then return end
+    State.lastShot = tick()
+
+    local hitPos = targetPart.Position
+    local targetChar = targetPart.Parent
+    local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+    local handle = tool:FindFirstChild("Handle")
+    local muzzle = tool:FindFirstChild("Muzzle", true) or tool:FindFirstChild("FirePoint", true) or handle
+    local originPos = (muzzle and (muzzle:IsA("Attachment") and muzzle.WorldPosition or muzzle.Position)) or (root.Position + Vector3.new(0, 1.5, 0))
+    local dir = (hitPos - originPos).Unit
+    local normal = -dir
+    local dmg = State.infDamage and 999999 or 35
+    local burst = State.infDamage and 10 or 1
+
+    if not State.spinbot then
+        local flatLook = Vector3.new(hitPos.X, root.Position.Y, hitPos.Z)
+        if (flatLook - root.Position).Magnitude > 0.1 then
+            root.CFrame = CFrame.new(root.Position, flatLook)
+        end
+    end
+
+    pcall(function() tool:Activate() end)
+
+    for _ = 1, burst do
+        fireNamedRemotes({"Shoot", "CastBullet", "FireProjectile"}, tool, originPos, dir, hitPos, targetPart)
+        fireNamedRemotes({"Shoot", "CastBullet", "FireProjectile"}, originPos, hitPos, targetPart)
+        if targetHum then
+            fireNamedRemotes({"Damage"}, targetHum, dmg, targetPart, hitPos)
+            fireNamedRemotes({"Damage"}, targetHum, targetPart, dmg, hitPos, normal)
+            fireNamedRemotes({"Damage"}, targetChar, targetPart, dmg, hitPos)
+        end
+    end
+end
+
+local CombatPanel = CreateCategoryPanel("Combat")
+local MovementPanel = CreateCategoryPanel("Movement")
+local VisualsPanel = CreateCategoryPanel("Visuals")
+local MiscPanel = CreateCategoryPanel("Misc")
+
+local RageMod = CombatPanel:AddModule("Ragebot", false, function(v)
+    State.ragebot = v
+    if v then pcall(function() CWSEngine:CacheCWSRemotes() end) end
+end)
+RageMod:AddSlider("Range", 50, 3000, 2000, " studs", function(v) State.rageRange = v end)
+RageMod:AddSlider("Fire Rate", 1, 30, 12, " bps", function(v) State.rageBps = v end)
+RageMod:AddSubToggle("Auto Fire", true, function(v) State.rageAutoFire = v end)
+RageMod:AddSubToggle("Wall Check", true, function(v) State.rageWallCheck = v end)
+RageMod:AddSubToggle("Target Head", true, function(v) State.rageTarget = v and "Head" or "HumanoidRootPart" end)
+
+CombatPanel:AddModule("No Recoil", false, function(v)
+    State.noRecoil = v
+    pcall(syncWeapons)
+end)
+
+local RapidMod = CombatPanel:AddModule("Rapid Fire", false, function(v)
+    State.rapidFire = v
+    pcall(syncWeapons)
+end)
+RapidMod:AddSlider("Fire Rate", 2, 15, 5, "x", function(v)
+    State.rapidSpeed = v
+    if State.rapidFire then pcall(syncWeapons) end
+end)
+
+CombatPanel:AddModule("Inf Damage", false, function(v)
+    State.infDamage = v
+    pcall(syncWeapons)
+end)
+
+CombatPanel:AddModule("Inf Ammo", false, function(v)
+    State.infAmmo = v
+    pcall(syncWeapons)
+end)
+
+CombatPanel:AddModule("HealPad Fix", false, function(v)
+    State.infHealth = v
+    if v then
+        cachedHealPads = {}
+        for _, o in ipairs(workspace:GetDescendants()) do
+            if o:IsA("BasePart") and o.Name == "HealPad" then
+                o.CanCollide = false
+                table.insert(cachedHealPads, o)
+            end
+        end
+        healPadConn = RunService.RenderStepped:Connect(function()
+            local r = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if r then
+                for _, pad in ipairs(cachedHealPads) do
+                    if pad and pad.Parent then
+                        pad.CFrame = r.CFrame - Vector3.new(0, 3, 0)
+                    end
+                end
+            end
+        end)
+    else
+        if healPadConn then
+            healPadConn:Disconnect()
+            healPadConn = nil
+        end
+    end
+end)
+
+local HitboxMod = CombatPanel:AddModule("Hitbox", false, function(v) State.hitbox = v end)
+HitboxMod:AddSlider("Size", 2, 100, 10, " studs", function(v) State.hitboxSize = v end)
+
+local SpeedMod = MovementPanel:AddModule("Speed", false, function(v) State.speed = v end)
+SpeedMod:AddSlider("Speed", 16, 120, 36, "", function(v) State.walkSpeed = v end)
+
+local FlyMod = MovementPanel:AddModule("Fly", false, function(v) State.fly = v end)
+FlyMod:AddSlider("Fly Speed", 10, 150, 50, " studs", function(v) State.flySpeed = v end)
+
+local SpinMod = MovementPanel:AddModule("Spinbot", false, function(v)
+    State.spinbot = v
+    local h = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    if h then h.AutoRotate = not v end
+end)
+SpinMod:AddSlider("Spin Speed", 5, 100, 30, "", function(v) State.spinSpeed = v end)
+
+local AirMod = MovementPanel:AddModule("공중제어", false, function(v)
+    State.airControl = v
+    if not v and State.isAirHanging then
+        State.isAirHanging = false
+        ShowAirControlNotify("공중제어 해제됨", 0.42, 1.8)
+    end
+end)
+AirMod:AddSlider("유지 시간", 1, 15, 3, "초", function(v) State.airDuration = v end)
+
+MovementPanel:AddModule("Noclip", false, function(v) State.noclip = v end)
+MovementPanel:AddModule("Crawl", false, function(v) State.crawl = v end)
+
+VisualsPanel:AddModule("No Shadows", true, function(v)
+    applyNoShadows(v)
+end)
+
+VisualsPanel:AddModule("ESP", false, function(v)
+    State.esp = v
+    for _, hl in pairs(espObjects) do
+        if hl then hl.Enabled = v end
+    end
+end)
+
+local FovMod = VisualsPanel:AddModule("FOV", false, function(v)
+    State.fov = v
+    local cam = workspace.CurrentCamera
+    if cam then cam.FieldOfView = v and State.targetFov or 70 end
+end)
+FovMod:AddSlider("시야각", 30, 120, 90, "", function(v)
+    State.targetFov = v
+    if State.fov and workspace.CurrentCamera then
+        workspace.CurrentCamera.FieldOfView = v
+    end
+end)
+
+VisualsPanel:AddModule("Rainbow Gun", true, function(v) State.rainbowGun = v end)
+
+MiscPanel:AddModule("Anti-Arrest", false, function(v) State.antiArrest = v end)
+
+MiscPanel:AddAction("Escape Prison", function()
+    local r = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if r then r.CFrame = CFrame.new(181.74, 171.86, 161.39) end
+end)
+
+MiscPanel:AddAction("Team Change", function()
+    local t = Teams:FindFirstChild("레이드")
+    if t then
+        LocalPlayer.Team = t
+        LocalPlayer.TeamColor = t.TeamColor
+    end
+end)
+
+local function hookCharWeapons(char)
+    if not char then return end
+    char.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            task.wait(0.05)
+            pcall(syncWeapons)
+            child.Activated:Connect(function()
+                if State.infDamage then
+                    local mouse = LocalPlayer:GetMouse()
+                    local hitPart = mouse and mouse.Target
+                    local hitPos = mouse and mouse.Hit and mouse.Hit.Position
+                    local tHum = hitPart and hitPart.Parent and hitPart.Parent:FindFirstChildOfClass("Humanoid")
+                    if hitPart and hitPos and tHum then
+                        for _ = 1, 10 do
+                            fireNamedRemotes({"Damage"}, tHum, 999999, hitPart, hitPos)
+                            fireNamedRemotes({"Damage"}, tHum, hitPart, 999999)
+                        end
+                    end
+                end
+            end)
+        end
+    end)
+end
+if LocalPlayer.Character then hookCharWeapons(LocalPlayer.Character) end
+LocalPlayer.CharacterAdded:Connect(hookCharWeapons)
+
+local function applyESP(player)
+    if player == LocalPlayer then return end
+    local function draw(char)
+        if not char then return end
+        if espObjects[player] then pcall(function() espObjects[player]:Destroy() end) end
+        local hl = Instance.new("Highlight")
+        hl.FillColor = State.rainbow
+        hl.OutlineColor = State.rainbow
+        hl.FillTransparency = 0.5
+        hl.Enabled = State.esp
+        hl.Adornee = char
+        hl.Parent = EspFolder
+        espObjects[player] = hl
+    end
+    if player.Character then draw(player.Character) end
+    player.CharacterAdded:Connect(draw)
+end
+for _, p in ipairs(Players:GetPlayers()) do applyESP(p) end
+Players.PlayerAdded:Connect(applyESP)
+
+for _, p in ipairs(Players:GetPlayers()) do
+    p.Chatted:Connect(function(msg)
+        if State.antiArrest and (msg:find("영창") or msg:find("체포")) and (msg:find(LocalPlayer.Name) or msg:find(LocalPlayer.DisplayName)) then
+            LocalPlayer:Kick("안전 탈주!")
+        end
+    end)
+end
+
+task.spawn(function()
+    local tickCount = 0
+    while HubGui.Parent do
+        tickCount += 1
+        State.rainbow = Color3.fromHSV((tick() * 0.25) % 1, 0.85, 1)
+
+        for obj, act in pairs(RainbowObjs.Bg) do
+            if obj and obj.Parent then if act then obj.BackgroundColor3 = State.rainbow end else RainbowObjs.Bg[obj] = nil end
+        end
+        for obj, act in pairs(RainbowObjs.Text) do
+            if obj and obj.Parent then if act then obj.TextColor3 = State.rainbow end else RainbowObjs.Text[obj] = nil end
+        end
+        for obj, act in pairs(RainbowObjs.Stroke) do
+            if obj and obj.Parent then if act then obj.Color = State.rainbow end else RainbowObjs.Stroke[obj] = nil end
+        end
+        for obj, act in pairs(RainbowObjs.Scroll) do
+            if obj and obj.Parent then if act then obj.ScrollBarImageColor3 = State.rainbow end else RainbowObjs.Scroll[obj] = nil end
+        end
+
+        if NotifyPill.Visible then NotifyFill.BackgroundColor3 = State.rainbow end
+        if State.esp then
+            for _, hl in pairs(espObjects) do
+                if hl and hl.Parent then hl.FillColor = State.rainbow; hl.OutlineColor = State.rainbow end
+            end
+        end
+
+        if State.rainbowGun and LocalPlayer.Character then
+            local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            if tool then
+                local col = Color3.fromHSV((tick() * 2.5) % 1, 1, 1)
+                for _, p in ipairs(tool:GetDescendants()) do
+                    if p:IsA("BasePart") then p.Color = col; p.Material = Enum.Material.Neon end
+                end
+            end
+        end
+
+        if tickCount % 4 == 0 and (State.infAmmo or State.noRecoil or State.rapidFire or State.infDamage) then
+            pcall(syncWeapons)
+        end
+
+        if tickCount % 12 == 0 then
+            pcall(function()
+                local touchGui = LocalPlayer.PlayerGui:FindFirstChild("TouchGui")
+                local frame = touchGui and touchGui:FindFirstChild("TouchControlFrame")
+                local jumpBtn = frame and frame:FindFirstChild("JumpButton")
+                if jumpBtn and not jumpBtn:GetAttribute("CXH_Bound") then
+                    jumpBtn:SetAttribute("CXH_Bound", true)
+                    local ticket = 0
+                    jumpBtn.InputBegan:Connect(function(inp)
+                        if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                            State.isJumpHolding = true
+                            ticket += 1
+                            local t = ticket
+                            task.delay(0.18, function()
+                                if State.isJumpHolding and ticket == t and State.airControl and not State.isAirHanging then
+                                    State.isAirHanging = true
+                                    State.airStartTime = tick()
+                                    ShowAirControlNotify("공중제어 활성화됨", 1, nil)
+                                end
+                            end)
+                        end
+                    end)
+                    jumpBtn.InputEnded:Connect(function(inp)
+                        if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+                            State.isJumpHolding = false
+                            ticket += 1
+                            if State.isAirHanging then
+                                State.isAirHanging = false
+                                ShowAirControlNotify("공중제어 해제됨", 0.42, 1.8)
+                            end
+                        end
+                    end)
+                end
+            end)
+        end
+
+        task.wait(0.15)
+    end
+end)
+
+task.spawn(function()
+    while HubGui.Parent do
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character then
+                local r = p.Character:FindFirstChild("HumanoidRootPart")
+                local h = p.Character:FindFirstChildOfClass("Humanoid")
+                if r and r:IsA("BasePart") and h then
+                    if State.hitbox and h.Health > 0 and not p.Character:FindFirstChildOfClass("ForceField") then
+                        r.Size = Vector3.new(State.hitboxSize, State.hitboxSize, State.hitboxSize)
+                        r.Transparency = 0.7
+                        r.Color = State.rainbow
+                        r.Material = Enum.Material.Neon
+                        r.CanCollide = false
+                    elseif r.Size ~= Vector3.new(2, 2, 1) then
+                        r.Size = Vector3.new(2, 2, 1)
+                        r.Transparency = 1
+                        r.CanCollide = true
+                    end
+                end
+            end
+        end
+        task.wait(1.0)
+    end
+end)
+
+RunService.Stepped:Connect(function()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local r = char:FindFirstChild("HumanoidRootPart")
+    local h = char:FindFirstChildOfClass("Humanoid")
+
+    if State.speed and r and h and h.MoveDirection.Magnitude > 0 then
+        r.AssemblyLinearVelocity = Vector3.new(h.MoveDirection.X * State.walkSpeed, r.AssemblyLinearVelocity.Y, h.MoveDirection.Z * State.walkSpeed)
+    end
+    if State.crawl and r and h and h.MoveDirection.Magnitude > 0 then
+        r.AssemblyLinearVelocity = Vector3.new(h.MoveDirection.X * 14, r.AssemblyLinearVelocity.Y, h.MoveDirection.Z * 14)
+    end
+    if State.noclip then
+        for _, p in ipairs(char:GetChildren()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+    if not HubGui.Parent then return end
+    local cam = workspace.CurrentCamera
+    if cam and State.fov then
+        cam.FieldOfView = State.targetFov
+    end
+
+    if State.ragebot and State.rageAutoFire then
+        local target = CWSEngine:FindBestTarget()
+        if target then
+            CWSEngine:FireAt(target)
+        end
+    end
+
+    local char = LocalPlayer.Character
+    local r = char and char:FindFirstChild("HumanoidRootPart")
+    local h = char and char:FindFirstChildOfClass("Humanoid")
+
+    if State.fly and r and h and cam then
+        local md = h.MoveDirection
+        local lv = cam.CFrame.LookVector
+        if md.Magnitude > 0 then
+            local dot = md.Unit:Dot(Vector3.new(lv.X, 0, lv.Z).Unit)
+            r.AssemblyLinearVelocity = Vector3.new(md.X * State.flySpeed, lv.Y * dot * State.flySpeed + 1.8, md.Z * State.flySpeed)
+        else
+            r.AssemblyLinearVelocity = Vector3.new(r.AssemblyLinearVelocity.X * 0.85, 1.8, r.AssemblyLinearVelocity.Z * 0.85)
+        end
+    end
+
+    if State.isAirHanging and r and h then
+        local elapsed = tick() - State.airStartTime
+        local rem = math.max(State.airDuration - elapsed, 0)
+        local md = h.MoveDirection
+        local spd = State.speed and State.walkSpeed or h.WalkSpeed
+        if md.Magnitude > 0 then
+            r.AssemblyLinearVelocity = Vector3.new(md.X * spd, 1.8, md.Z * spd)
+        else
+            r.AssemblyLinearVelocity = Vector3.new(r.AssemblyLinearVelocity.X, 1.8, r.AssemblyLinearVelocity.Z)
+        end
+        NotifyFill.Size = UDim2.new(rem / math.max(State.airDuration, 0.1), 0, 1, 0)
+        NotifyText.Text = string.format("공중제어 (%.1f초)", rem)
+        if elapsed >= State.airDuration or not State.airControl then
+            State.isAirHanging = false
+            ShowAirControlNotify("공중제어 해제됨", 0.42, 1.8)
+        end
+    end
+
+    if State.spinbot and r and h and h.Health > 0 then
+        h.AutoRotate = false
+        State.spinAngle = (State.spinAngle + (State.spinSpeed * 12 * dt)) % 360
+        r.AssemblyAngularVelocity = Vector3.zero
+        r.CFrame = CFrame.new(r.Position) * CFrame.Angles(0, math.rad(State.spinAngle), 0)
+    elseif h and not State.spinbot and not h.AutoRotate then
+        h.AutoRotate = true
+    end
+end)
